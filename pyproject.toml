@@ -7,7 +7,7 @@ name = "fastmux"
 dynamic = ["version"]
 description = "Drive and inspect tmux from Python: live session, window, and pane handles with CLI-style reprs"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "Apache-2.0"
 authors = [{name = "fastmux contributors"}]
 keywords = ['nbdev', 'jupyter', 'tmux', 'terminal', 'python']
@@ -16,6 +16,7 @@ dependencies = ['fastcore']
 
 [project.urls]
 Repository = "https://github.com/AnswerDotAI/fastmux"
+Documentation = "https://AnswerDotAI.github.io/fastmux/"
 
 [project.entry-points.nbdev]
 fastmux = "fastmux._modidx:d"
@@ -30,6 +31,7 @@ version = {attr = "fastmux.__version__"}
 include = ["fastmux"]
 
 [tool.nbdev]
+to_meta = ["export"]
 allowed_metadata_keys = ['solveit']
 allowed_cell_metadata_keys = ['solveit_ai']
 recursive = false
