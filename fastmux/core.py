@@ -251,13 +251,7 @@ def _snapshot(p, lines, screen=False):
 
 @patch
 def poll(self:Pane, wait_ms=0, interval_ms=50, lines=80, screen=False, styles=False, until=None, settle_ms=0):
-    """Wait up to `wait_ms` for the pane to differ from its last-seen state (returning at once if it
-    already does) -- or, with `until`, for the capture to match that regex instead. With `settle_ms`,
-    then keep sampling until the pane has stopped changing for that long (running at most `settle_ms`
-    past the deadline). On timeout the latest capture is returned regardless. Capture is the last
-    `lines` of transcript, or the viewport with `screen=True`.
-    `until` also matches text already in the capture, and returns within one `interval_ms` of a match.
-    The settle phase lasts at least `settle_ms`, even when the pane is already quiet."""
+    """Wait up to `wait_ms` for the pane to differ from its last-seen state (returning at once if it already does) -- or, with `until`, for the capture to match that regex instead. With `settle_ms`, then keep sampling until the pane has stopped changing for that long (running at most `settle_ms` past the deadline). On timeout the latest capture is returned regardless. Capture is the last `lines` of transcript, or the viewport with `screen=True`. `until` also matches text already in the capture, and returns within one `interval_ms` of a match. The settle phase lasts at least `settle_ms`, even when the pane is already quiet."""
     deadline = time.monotonic() + wait_ms/1000
     if until is not None:
         while not re.search(until, _snapshot(self, lines, screen)[0]) and time.monotonic() < deadline:
@@ -319,9 +313,7 @@ def wait(self:Pane, timeout_ms=None, interval_ms=50):
 # %% ../nbs/00_core.ipynb #c218ec6a
 @patch
 def click(self:Pane, target, btn=0, **poll_kw):
-    """Send an SGR mouse click (press+release) to this pane's application, then `poll` with `poll_kw`.
-    `target` is a 1-based `(col,row)`, or a str (literal) or compiled regex located on the current
-    screen -- the click lands on the bottom-most match's first cell (screens grow downward: the newest occurrence is the live one). Raises `ValueError` if it is not on screen."""
+    """Send an SGR mouse click (press+release) to this pane's application, then `poll` with `poll_kw`. `target` is a 1-based `(col,row)`, or a str (literal) or compiled regex located on the current screen -- the click lands on the bottom-most match's first cell (screens grow downward: the newest occurrence is the live one). Raises `ValueError` if it is not on screen."""
     if isinstance(target, tuple): col, row = target
     else:
         rx = target if isinstance(target, re.Pattern) else re.compile(re.escape(target))
