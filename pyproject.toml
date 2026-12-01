@@ -18,26 +18,30 @@ dependencies = ['fastcore']
 Repository = "https://github.com/AnswerDotAI/fastmux"
 Documentation = "https://AnswerDotAI.github.io/fastmux/"
 
-[project.entry-points.nbdev]
-fastmux = "fastmux._modidx:d"
-
 [project.entry-points.pyskills]
 fastmux = "fastmux.skill"
 
+[project.entry-points.fastship]
+fastmux = "fastmux._modidx:d"
 [tool.setuptools.dynamic]
 version = {attr = "fastmux.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["fastmux"]
 
-[tool.nbdev]
-to_meta = ["export"]
-allowed_metadata_keys = ['solveit']
-allowed_cell_metadata_keys = ['solveit_ai']
-recursive = false
-jupyter_hooks = true
-custom_sidebar = false
-
 [tool.chkstyle]
 skip_paths = ["_modidx.py"]
 
+[tool.fastship]
+to-meta = ["export"]
+allowed-metadata-keys = ['solveit']
+allowed-cell-metadata-keys = ['solveit_ai']
+recursive = false
+jupyter-hooks = true
+math = "dollars"
+title = "fastmux"
+site-url = "https://AnswerDotAI.github.io/fastmux"
+description = "Drive and inspect tmux from Python: live session, window, and pane handles with CLI-style reprs"
+open-graph = true
+twitter-card = true
+toc = true
