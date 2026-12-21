@@ -11,7 +11,7 @@ __all__ = ['SESSION_PREFIX', 'start_session', 'pane', 'send', 'send_keys', 'inte
 # %% #fd3e271a
 from fastcore.utils import *
 from .core import *
-from .core import _tmux
+from .core import _tmux, _launch
 import uuid
 
 # %% #ff5a0a57
@@ -33,24 +33,18 @@ def start_session(
     p = Pane.fetch(s.id)
     _tmux('set-option','-t',s.id,'@fastmux_pane_id',p.id)
     _tmux('set-option','-w','-t',p.id,'remain-on-exit-format','')
-    if cmd is not None:
-        args = ['respawn-pane','-k','-t',p.id]
-        if cwd is not None: args += ['-c',os.fspath(cwd)]
-        args += [x for k,v in (env or {}).items() for x in ('-e',f'{k}={v}')]
-        args += [cmd] if isinstance(cmd,str) else list(cmd)
-        _tmux(*args)
+    if cmd is not None: _launch(['respawn-pane','-k','-t',p.id], cmd, cwd, env)
     return s
 
 # %% #25b4280b
 def pane(sid=None):
     "The pane `sid` addresses: a session name (its managed pane), a `%pane_id`, a `Session` or `Pane` handle, or None for the current pane"
     if isinstance(sid, Pane): return sid
-    if isinstance(sid, Session): sid = sid.name
     if sid is None: return current_pane()
-    if sid.startswith('%'): return Pane.fetch(sid)
-    _tmux('has-session','-t',f'={sid}')
-    pid = _tmux('show-options','-qv','-t',f'={sid}','@fastmux_pane_id')
-    return Pane.fetch(pid or f'={sid}:')  # exact session pin: a window sharing the name can never shadow it
+    if isinstance(sid, str) and sid.startswith('%'): return Pane.fetch(sid)
+    target = sid.id if isinstance(sid, Session) else f'={sid}'
+    pid = _tmux('show-options','-qv','-t',target,'@fastmux_pane_id')
+    return Pane.fetch(pid or f'{target}:')
 
 # %% #26bfe98f
 def send(sid=None, chars='', wait_ms=0, interval_ms=50, lines=80, screen=False, styles=False, until=None, settle_ms=0):
@@ -89,7 +83,7 @@ def screen(sid=None, styles=False):
 # %% #f723b963
 def close(sid=None):
     "Kill the session owning `sid`'s pane"
-    Session.fetch(pane(sid).fmt('#{session_id}')).kill()  # by id: name lookups can prefix-match a sibling
+    Session.fetch(pane(sid).id).kill()
 
 def managed_sessions():
     "Sessions created by `start_session`"

@@ -33,9 +33,9 @@ _pane_f = dict(id='pane_id', session='session_name', window_id='window_id', win=
     cmd='pane_current_command', active='pane_active', dead='pane_dead', width='pane_width', height='pane_height',
     pid='pane_pid', hist='history_size', cx='cursor_x', cy='cursor_y', dead_status='pane_dead_status',
     in_mode='pane_in_mode', scroll_pos='scroll_position', title='pane_title')
-_ints  = {'win','idx','pid','width','height','hist','cx','cy','n_wins','n_panes'}
+_ints  = {'win','idx','width','height','hist','cx','cy','n_wins','n_panes'}
 _bools = {'active','dead','attached','in_mode'}
-_optint = {'scroll_pos'}  # blank outside copy-mode
+_optint = {'scroll_pos','pid'}  # blank outside copy-mode or after exit
 
 def _fmt(fields): return '\t'.join(f'#{{{v}}}' for v in fields.values())
 
@@ -53,15 +53,32 @@ def _get(fields, target):
 def _list(cmd, fields, *flags): return [_parse(fields, l) for l in _tmux(cmd,*flags,'-F',_fmt(fields)).splitlines()]
 
 # %% #cde73486
-class Session(AttrDict):
-    "A tmux session; fields from `_sess_f`, keyed on the immutable session id"
+class _Handle(AttrDict):
     @classmethod
-    def fetch(cls, target): return cls(_get(_sess_f, target))
+    def fetch(cls, target): return cls(_get(cls._fields, target))
     def refresh(self):
-        self.update(_get(_sess_f, self.id))
+        self.update(_get(self._fields, self.id))
         return self
-    def __repr__(self): return f"{self.name}: {self.n_wins} windows{' (attached)' if self.attached else ''}"
     def _repr_pretty_(self, p, cycle): p.text(repr(self))
+
+class Session(_Handle):
+    "A tmux session; fields from `_sess_f`, keyed on the immutable session id"
+    _fields = _sess_f
+    def __repr__(self): return f"{self.name}: {self.n_wins} windows{' (attached)' if self.attached else ''}"
+
+def _size(width, height):
+    args = []
+    if width: args += ['-x',str(width)]
+    if height: args += ['-y',str(height)]
+    return args
+
+def _launch(args, cmd, cwd, env, remain=False):
+    if cwd: args += ['-c',str(cwd)]
+    for k,v in (env or {}).items(): args += ['-e',f'{k}={v}']
+    if cmd: args += [cmd] if isinstance(cmd,str) else list(cmd)
+    target = _tmux(*args)
+    if remain: _tmux('set-option','-w','-t',target,'remain-on-exit','on')
+    return target
 
 def new_session(
     cmd=None,     # Command to run (str or argv list); default: the user's shell
@@ -75,14 +92,8 @@ def new_session(
     "Start a detached tmux session and return its `Session`"
     args = ['new-session','-d','-P','-F','#{session_id}']
     if name: args += ['-s',name]
-    if width: args += ['-x',str(width)]
-    if height: args += ['-y',str(height)]
-    if cwd: args += ['-c',str(cwd)]
-    for k,v in (env or {}).items(): args += ['-e',f'{k}={v}']
-    if cmd: args += [cmd] if isinstance(cmd,str) else list(cmd)
-    sid = _tmux(*args)
-    if remain: _tmux('set-option','-w','-t',sid,'remain-on-exit','on')
-    return Session.fetch(sid)
+    args += _size(width, height)
+    return Session.fetch(_launch(args, cmd, cwd, env, remain))
 
 # %% #09317d38
 @patch
@@ -103,13 +114,9 @@ def attach_command(self:Session):
     return f'tmux attach -t {shlex.quote(self.name)}'
 
 # %% #cfb08433
-class Pane(AttrDict):
+class Pane(_Handle):
     "A tmux pane; fields from `_pane_f`, keyed on the immutable pane id"
-    @classmethod
-    def fetch(cls, target): return cls(_get(_pane_f, target))
-    def refresh(self):
-        self.update(_get(_pane_f, self.id))
-        return self
+    _fields = _pane_f
     def fmt(self, f):
         "tmux's answer for any `#{format}` string, evaluated on this pane"
         return _tmux('display-message','-p','-t',self.id,f)
@@ -121,9 +128,10 @@ class Pane(AttrDict):
     def exit_code(self): return int(self.dead_status) if self.dead and self.dead_status else None
 
 # %% #bd3b4e02
-def _nlines(p):
+@patch
+def __len__(p:Pane):
     "Transcript line count up to the cursor, ignoring a trailing blank cursor row"
-    n = p.hist + p.cy + 1
+    n = p.refresh().hist + p.cy + 1
     if n <= 0: return 0
     return n-1 if _tmux('capture-pane','-p','-t',p.id,'-S',str(p.cy),'-E',str(p.cy))=='' else n
 
@@ -138,15 +146,16 @@ class Capture(AttrDict):
 @patch
 def capture(self:Pane, start=0, end=None, ansi=False):
     "A `Capture` of transcript lines `start:end` (absolute; `end=None` means up to the cursor)"
-    self.refresh()
-    n = _nlines(self)
+    return _capture(self, len(self), start, end, ansi)
+
+def _capture(p, n, start, end, ansi=False):
     if end is None: end = n
     start, end = max(0,min(start,n)), max(0,min(end,n))
     if start >= end: text = ''
-    else: text = _tmux( 'capture-pane','-p',*(['-e'] if ansi else []),'-t',self.id,
-                        '-S',str(start-self.hist),'-E',str(end-self.hist-1))
+    else: text = _tmux( 'capture-pane','-p',*(['-e'] if ansi else []),'-t',p.id,
+                        '-S',str(start-p.hist),'-E',str(end-p.hist-1))
     return Capture(text=text, lines=tuple(text.splitlines()), start=start, end=end, n=n,
-                   target=self.target, id=self.id, running=self.running, exit_code=self.exit_code)
+                   target=p.target, id=p.id, running=p.running, exit_code=p.exit_code)
 
 # %% #7ecd63ca
 @patch(as_prop=True)
@@ -164,13 +173,7 @@ def __repr__(self:Pane):
     try: return self.text
     except TmuxError: return f"Pane({self['id']} gone)"
 
-@patch
-def _repr_pretty_(self:Pane, pr, cycle): pr.text(repr(self))
-
 # %% #c3c3ebca
-@patch
-def __len__(self:Pane): return _nlines(self.refresh())
-
 @patch
 def __getitem__(self:Pane, i):
     "Transcript line `i` as a str, a `Capture` for a slice; str keys keep normal dict access"
@@ -179,23 +182,24 @@ def __getitem__(self:Pane, i):
     if isinstance(i, slice):
         start, end, step = i.indices(n)
         if step != 1: raise ValueError('step slicing not supported')
-        return self.capture(start, end)
+        return _capture(self, n, start, end)
     if i < 0: i += n
     if not 0 <= i < n: raise IndexError(i)
-    return self.capture(i, i+1).text
+    return _capture(self, n, i, i+1).text
 
 _seen = {}
 
 @patch
 def display(self:Pane, lines=80, ansi=False):
     "Capture the last `lines` transcript lines, recording the pane's last-seen state"
-    n = _nlines(self.refresh())
-    c = self.capture(max(0, n-lines), ansi=ansi)
+    n = len(self)
+    c = _capture(self, n, n-lines, n, ansi)
     if not ansi: _seen[self.id, lines] = (c.text, c.n, c.running, c.exit_code)
     return c
 
 # %% #e6c57a66
 _SGR_KEEP = {0,1,2,3,4,7,21,22,23,24,27}
+_sgr = re.compile(r'\x1b\[([0-9;]*)m')
 
 def _quiet(text):
     "SGR with color params dropped, keeping text attributes (bold/dim/italic/underline/reverse and their resets)"
@@ -207,18 +211,15 @@ def _quiet(text):
             elif c in _SGR_KEEP: kept.append(codes[i] or '0')
             i += 1
         return '\x1b[' + ';'.join(kept) + 'm' if kept else ''
-    return re.sub(r'\x1b\[([0-9;]*)m', f, text)
+    return _sgr.sub(f, text)
 
 def _mark(line, x):
     "Overlay the cursor cell at column `x` with ▮, skipping SGR sequences when counting"
-    res, col, done, i = [], 0, False, 0
-    while i < len(line):
-        m = re.match(r'\x1b\[[0-9;]*m', line[i:])
-        if m: res.append(m.group()); i += m.end(); continue
-        res.append('▮' if col == x else line[i])
-        done, col, i = done or col == x, col+1, i+1
-    if not done: res.append(' '*(x-col) + '▮')
-    return ''.join(res)
+    pos = x
+    for m in _sgr.finditer(line):
+        if m.start() > pos: break
+        pos += len(m[0])
+    return line[:pos].ljust(pos) + '▮' + line[pos+1:]
 
 class Screen(AttrDict):
     "The visible screen plus geometry, cursor position, and source pane"
@@ -235,38 +236,32 @@ class Screen(AttrDict):
 def screen(self:Pane, styles=False):
     "A `Screen` of the visible viewport (rows below the cursor included), recording the pane's last-seen state"
     self.refresh()
-    text = _tmux('capture-pane','-p','-t',self.id).rstrip('\n')
+    text = self.text
     _seen[self.id, 'screen'] = (text, self.running, self.exit_code)
-    if styles: text = _quiet(_tmux('capture-pane','-p','-e','-t',self.id).rstrip('\n'))
+    if styles: text = _quiet(self.ansi)
     return Screen(text=text, lines=tuple(text.splitlines()), width=self.width, height=self.height, cx=self.cx,
                   cy=self.cy, target=self.target, id=self.id, running=self.running, exit_code=self.exit_code)
 
 # %% #0e1ce944
-def _snapshot(p, lines, screen=False):
-    if screen:
-        c = p.screen()
-        return c.text, c.running, c.exit_code
-    c = p.display(lines)
-    return c.text, c.n, c.running, c.exit_code
-
 @patch
 def poll(self:Pane, wait_ms=0, interval_ms=50, lines=80, screen=False, styles=False, until=None, settle_ms=0):
     """Wait up to `wait_ms` for the pane to differ from its last-seen state (returning at once if it already does) -- or, with `until`, for the capture to match that regex instead. With `settle_ms`, then keep sampling until the pane has stopped changing for that long (running at most `settle_ms` past the deadline). On timeout the latest capture is returned regardless. Capture is the last `lines` of transcript, or the viewport with `screen=True`. `until` also matches text already in the capture, and returns within one `interval_ms` of a match. The settle phase lasts at least `settle_ms`, even when the pane is already quiet."""
+    def read(): return self.screen() if screen else self.display(lines)
     deadline = time.monotonic() + wait_ms/1000
-    if until is not None:
-        while not re.search(until, _snapshot(self, lines, screen)[0]) and time.monotonic() < deadline:
-            time.sleep(min(interval_ms/1000, max(0, deadline-time.monotonic())))
-    elif wait_ms > 0:
-        base = _seen.get((self.id, 'screen' if screen else lines)) or _snapshot(self, lines, screen)
-        while _snapshot(self, lines, screen) == base and time.monotonic() < deadline:
-            time.sleep(min(interval_ms/1000, max(0, deadline-time.monotonic())))
+    key = self.id, 'screen' if screen else lines
+    base = _seen.get(key)
+    c = read()
+    if base is None: base = _seen[key]
+    while (not re.search(until, c.text) if until is not None else _seen[key] == base) and time.monotonic() < deadline:
+        time.sleep(min(interval_ms/1000, max(0, deadline-time.monotonic())))
+        c = read()
     if settle_ms:
-        last, quiet = _snapshot(self, lines, screen), time.monotonic()
+        last, quiet = _seen[key], time.monotonic()
         while time.monotonic()-quiet < settle_ms/1000 and time.monotonic() < deadline + settle_ms/1000:
             time.sleep(interval_ms/1000)
-            cur = _snapshot(self, lines, screen)
-            if cur != last: last, quiet = cur, time.monotonic()
-    return self.screen(styles) if screen else self.display(lines)
+            c = read()
+            if _seen[key] != last: last, quiet = _seen[key], time.monotonic()
+    return self.screen(styles=True) if screen and styles else c
 
 # %% #b429cbcd
 @cache
@@ -353,19 +348,14 @@ def pane(self:Session):
     return Pane.fetch(self.id)
 
 # %% #84fdf567
-class Window(AttrDict):
+class Window(_Handle):
     "A tmux window; fields from `_win_f`, keyed on the immutable window id"
-    @classmethod
-    def fetch(cls, target): return cls(_get(_win_f, target))
-    def refresh(self):
-        self.update(_get(_win_f, self.id))
-        return self
+    _fields = _win_f
     @property
     def panes(self): return Panes(Pane(d) for d in _list('list-panes', _pane_f, '-t',self.id))
     def __repr__(self):
         head = f"{self.idx}: {self.name}{'*' if self.active else ''} ({self.n_panes} panes) {self.id}"
         return '\n'.join([head] + [f'  {_pane_row(o)}' for o in self.panes])
-    def _repr_pretty_(self, p, cycle): p.text(repr(self))
 
 class Windows(L):
     "Windows shown with their pane listings"
@@ -391,12 +381,7 @@ def new_window(
     args = ['new-window','-P','-F','#{window_id}','-t',self.id]
     if not focus: args += ['-d']
     if name: args += ['-n',name]
-    if cwd: args += ['-c',str(cwd)]
-    for k,v in (env or {}).items(): args += ['-e',f'{k}={v}']
-    if cmd: args += [cmd] if isinstance(cmd,str) else list(cmd)
-    wid = _tmux(*args)
-    if remain: _tmux('set-option','-w','-t',wid,'remain-on-exit','on')
-    return Window.fetch(wid)
+    return Window.fetch(_launch(args, cmd, cwd, env, remain))
 
 # %% #94808aa5
 @patch
@@ -408,10 +393,7 @@ def kill(self:Window):
 @patch
 def resize(self:Window, width=None, height=None):
     "Resize this window (and so its panes) to absolute `width`/`height`, returning it (tmux >= 2.9)"
-    args = ['resize-window','-t',self.id]
-    if width: args += ['-x',str(width)]
-    if height: args += ['-y',str(height)]
-    _tmux(*args)
+    _tmux('resize-window','-t',self.id,*_size(width, height))
     return self.refresh()
 
 @patch
@@ -449,10 +431,7 @@ def split(
     args = ['split-window','-P','-F','#{pane_id}',*_split_flags[where],'-t',self.id]
     if not focus: args += ['-d']
     if size: args += ['-l',str(size)]
-    if cwd: args += ['-c',str(cwd)]
-    for k,v in (env or {}).items(): args += ['-e',f'{k}={v}']
-    if cmd: args += [cmd] if isinstance(cmd,str) else list(cmd)
-    return Pane.fetch(_tmux(*args))
+    return Pane.fetch(_launch(args, cmd, cwd, env))
 
 @patch
 @delegates(Pane.split, but=['where'])
@@ -477,10 +456,7 @@ def kill(self:Pane):
 @patch
 def resize(self:Pane, width=None, height=None):
     "Resize this pane to absolute `width`/`height`, returning it"
-    args = ['resize-pane','-t',self.id]
-    if width: args += ['-x',str(width)]
-    if height: args += ['-y',str(height)]
-    _tmux(*args)
+    _tmux('resize-pane','-t',self.id,*_size(width, height))
     return self.refresh()
 
 @patch
@@ -508,7 +484,7 @@ class SearchResults(L):
     def __repr__(self): return '\n'.join(repr(o) for o in self)
     def _repr_pretty_(self, p, cycle): p.text(repr(self))
 
-def _matcher(pattern, regex=False, ignore_case=True):
+def _matcher(pattern, regex, ignore_case):
     if regex: return re.compile(pattern, re.IGNORECASE if ignore_case else 0).search
     if ignore_case:
         pattern = pattern.lower()
@@ -585,10 +561,9 @@ def tmux(target=None):
     if target is None: return Sessions(Session(d) for d in _list_srv('list-sessions', _sess_f))
     t = str(target)
     if t.startswith('$'): return Session.fetch(t)
-    if t.startswith('@') or (':' in t and '.' not in t): return Window.fetch(_tmux('display-message','-p','-t',t,'#{window_id}'))
-    if t.startswith('%') or ':' in t or '.' in t: return Pane.fetch(_tmux('display-message','-p','-t',t,'#{pane_id}'))
-    _tmux('has-session','-t',f'={t}')  # exact-name existence check
-    return Session.fetch(t)
+    if t.startswith('@') or (':' in t and '.' not in t): return Window.fetch(t)
+    if t.startswith('%') or ':' in t or '.' in t: return Pane.fetch(t)
+    return Session.fetch(f'={t}:')
 
 # %% #ec382b6b
 def current_pane():
