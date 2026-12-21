@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.0.4
+
+### Bug Fixes
+
+- Preserve pane state across waits and renames ([#7](https://github.com/AnswerDotAI/fastmux/pull/7)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.0.3
 
 ### New Features
