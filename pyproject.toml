@@ -12,7 +12,7 @@ authors = [{name = "fastmux contributors"}]
 keywords = ['nbdev', 'jupyter', 'tmux', 'terminal', 'python']
 classifiers = ["Natural Language :: English", "Intended Audience :: Developers", "Development Status :: 3 - Alpha", "Programming Language :: Python :: 3", "Programming Language :: Python :: 3 :: Only"]
 dependencies = ['fastcore']
-version = "0.0.5"
+version = "0.0.6"
 
 [project.urls]
 Repository = "https://github.com/AnswerDotAI/fastmux"
