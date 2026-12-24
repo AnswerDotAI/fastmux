@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.0.5
+
+### Bug Fixes
+
+- Clean up tmux buffers after interrupted pastes ([#8](https://github.com/AnswerDotAI/fastmux/pull/8)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.0.4
 
 ### Bug Fixes
