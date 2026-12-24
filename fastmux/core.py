@@ -12,6 +12,7 @@ __all__ = ['SEARCH_LINES', 'TmuxError', 'Session', 'new_session', 'Pane', 'Captu
 from fastcore.utils import *
 from fastcore.meta import delegates
 from functools import cache
+from contextlib import suppress
 
 import re, shlex, socket, subprocess, sys, time, uuid
 
@@ -275,11 +276,11 @@ def send(self:Pane, chars='', wait_ms=0, interval_ms=50, lines=80, screen=False,
     "Paste `chars` into this pane literally, then `poll`"
     if chars:
         buf = f'fastmux-{uuid.uuid4().hex}'
-        _tmux('load-buffer','-b',buf,'-',input=chars)
-        try: _tmux('paste-buffer',*_paste_flags(),'-d','-b',buf,'-t',self.id)
-        except Exception:
-            try: _tmux('delete-buffer','-b',buf)
-            except TmuxError: pass
+        try:
+            _tmux('load-buffer','-b',buf,'-',input=chars)
+            _tmux('paste-buffer',*_paste_flags(),'-d','-b',buf,'-t',self.id)
+        except BaseException:
+            with suppress(TmuxError, OSError): _tmux('delete-buffer','-b',buf)
             raise
     return self.poll(wait_ms, interval_ms, lines, screen, styles, until, settle_ms)
 
@@ -306,19 +307,18 @@ def wait(self:Pane, timeout_ms=None, interval_ms=50):
         time.sleep(interval_ms/1000)
 
 # %% #c218ec6a
+def _locate(lines, target):
+    rx = target if isinstance(target, re.Pattern) else re.compile(re.escape(target))
+    for i,line in enumerate(reversed(lines)):
+        if m := rx.search(line): return m.start()+1, len(lines)-i
+    raise ValueError(f'not on screen: {target!r}')
+
 @patch
 def click(self:Pane, target, btn=0, **poll_kw):
     """Send an SGR mouse click (press+release) to this pane's application, then `poll` with `poll_kw`. `target` is a 1-based `(col,row)`, or a str (literal) or compiled regex located on the current screen -- the click lands on the bottom-most match's first cell (screens grow downward: the newest occurrence is the live one). Raises `ValueError` if it is not on screen."""
-    if isinstance(target, tuple): col, row = target
-    else:
-        rx = target if isinstance(target, re.Pattern) else re.compile(re.escape(target))
-        for row, line in reversed(list(enumerate(self.screen().lines, 1))):  # bottom-up: the newest occurrence is the live one
-            m = rx.search(line)
-            if m:
-                col = m.start() + 1
-                break
-        else: raise ValueError(f'not on screen: {target!r}')
-    return self.send(f'\x1b[<{btn};{col};{row}M\x1b[<{btn};{col};{row}m', **poll_kw)
+    col,row = target if isinstance(target, tuple) else _locate(self.screen().lines, target)
+    event = f'\x1b[<{btn};{col};{row}'
+    return self.send(f'{event}M{event}m', **poll_kw)
 
 @patch
 def wheel(self:Pane, n=3, at=(1, 1), **poll_kw):
