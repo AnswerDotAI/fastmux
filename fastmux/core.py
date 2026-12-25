@@ -180,13 +180,10 @@ def __getitem__(self:Pane, i):
     "Transcript line `i` as a str, a `Capture` for a slice; str keys keep normal dict access"
     if isinstance(i, str): return dict.__getitem__(self, i)
     n = len(self)
-    if isinstance(i, slice):
-        start, end, step = i.indices(n)
-        if step != 1: raise ValueError('step slicing not supported')
-        return _capture(self, n, start, end)
-    if i < 0: i += n
-    if not 0 <= i < n: raise IndexError(i)
-    return _capture(self, n, i, i+1).text
+    idx = range(n)[i]
+    if isinstance(idx, int): return _capture(self, n, idx, idx+1).text
+    if idx.step != 1: raise ValueError('step slicing not supported')
+    return _capture(self, n, idx.start, idx.stop)
 
 _seen = {}
 
