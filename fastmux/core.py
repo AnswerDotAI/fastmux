@@ -60,7 +60,6 @@ class _Handle(AttrDict):
     def refresh(self):
         self.update(_get(self._fields, self.id))
         return self
-    def _repr_pretty_(self, p, cycle): p.text(repr(self))
 
 class Session(_Handle):
     "A tmux session; fields from `_sess_f`, keyed on the immutable session id"
@@ -142,7 +141,6 @@ class Capture(AttrDict):
         status = '' if self.running else (f' · exited {self.exit_code}' if self.exit_code is not None else ' · dead')
         src = f'── {self.target} {self.id} · lines {self.start}-{self.end} of {self.n}{status}'
         return f'{self.text}\n{src}' if self.text else src
-    def _repr_pretty_(self, p, cycle): p.text(repr(self))
 
 @patch
 def capture(self:Pane, start=0, end=None, ansi=False):
@@ -228,7 +226,6 @@ class Screen(AttrDict):
         while len(lines) <= self.cy: lines.append('')
         lines[self.cy] = _mark(lines[self.cy], self.cx)
         return '\n'.join([*lines, src])
-    def _repr_pretty_(self, p, cycle): p.text(repr(self))
 
 @patch
 def screen(self:Pane, styles=False):
@@ -332,7 +329,6 @@ def _pane_row(p):
 class Panes(L):
     "Panes shown as `tmux list-panes`-style summary lines"
     def __repr__(self): return '\n'.join(_pane_row(o) for o in self)
-    def _repr_pretty_(self, p, cycle): p.text(repr(self))
 
 @patch(as_prop=True)
 def panes(self:Session):
@@ -357,7 +353,6 @@ class Window(_Handle):
 class Windows(L):
     "Windows shown with their pane listings"
     def __repr__(self): return '\n'.join(repr(o) for o in self)
-    def _repr_pretty_(self, p, cycle): p.text(repr(self))
 
 @patch(as_prop=True)
 def windows(self:Session):
@@ -474,12 +469,10 @@ SEARCH_LINES = 2000
 class SearchMatch(AttrDict):
     "One matching transcript line, shown rg-style"
     def __repr__(self): return f'{self.target}:{self.line_no}: {self.line}'
-    def _repr_pretty_(self, p, cycle): p.text(repr(self))
 
 class SearchResults(L):
     "Search matches, one rg-style row per line"
     def __repr__(self): return '\n'.join(repr(o) for o in self)
-    def _repr_pretty_(self, p, cycle): p.text(repr(self))
 
 def _matcher(pattern, regex, ignore_case):
     if regex: return re.compile(pattern, re.IGNORECASE if ignore_case else 0).search
@@ -512,21 +505,11 @@ def search(
 @patch
 @delegates(_search_panes)
 def search(
-    self:Window,
+    self:Window|Session,
     pattern, # Substring to find, or a regex with `regex=True`
     **kwargs
 ):
-    "Search every pane in this window, rg-style"
-    return _search_panes(self.panes, pattern, **kwargs)
-
-@patch
-@delegates(_search_panes)
-def search(
-    self:Session,
-    pattern, # Substring to find, or a regex with `regex=True`
-    **kwargs
-):
-    "Search every pane in this session, rg-style"
+    "Search every pane in this window or session, rg-style"
     return _search_panes(self.panes, pattern, **kwargs)
 
 # %% #387659f2
@@ -542,7 +525,6 @@ class Sessions(L):
     def __repr__(self):
         def _ind(o): return '\n'.join(f'  {l}' for l in repr(o).splitlines())
         return '\n'.join('\n'.join([repr(o)] + [_ind(w) for w in o.windows]) for o in self)
-    def _repr_pretty_(self, p, cycle): p.text(repr(self))
 
     @delegates(_search_panes)
     def search(
